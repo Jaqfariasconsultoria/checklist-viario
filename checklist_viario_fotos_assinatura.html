@@ -1,0 +1,193 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Checklist Viário</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f4f4; margin: 0; padding: 0; }
+    .container { max-width: 600px; margin: auto; padding: 20px; }
+    .card { background: #fff; padding: 20px; border-radius: 10px; margin-bottom: 20px; box-shadow: 0 4px 10px rgba(0,0,0,.1); }
+    h2 { margin-top: 0; }
+    input, select, textarea, button { width: 100%; padding: 10px; margin: 8px 0; border-radius: 6px; border: 1px solid #ccc; }
+    button { background: #2563eb; color: #fff; border: none; cursor: pointer; }
+    button:hover { background: #1e40af; }
+    canvas { border: 1px solid #ccc; border-radius: 6px; width: 100%; height: 150px; touch-action: none; }
+    img.preview { max-width: 100%; margin-top: 5px; border-radius: 6px; }
+    label { font-weight: bold; margin-top: 10px; display: block; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h2>Checklist - Gestão Viária</h2>
+    <p><strong>Localização:</strong> <span id="geo">Obtendo localização...</span><br>
+    <strong>Endereço:</strong> <span id="endereco">Buscando endereço...</span><br>
+    <strong>Bairro/Cidade:</strong> <span id="bairroCidade">Buscando bairro e cidade...</span></p>
+
+    <label>Rotina de Trabalho</label>
+    <input type="text" id="rotina" placeholder="Ex: Reparo de pavimento" />
+
+    <label>Classificação</label>
+    <select id="classificacao">
+      <option>Atende</option>
+      <option>Não Atende</option>
+      <option>Não se Aplica</option>
+    </select>
+
+    <label>Comentários</label>
+    <textarea id="comentarios" placeholder="Observações..."></textarea>
+
+    <label>Foto Antes</label>
+    <input type="file" id="fotoAntes" accept="image/*" onchange="previewImage(this, 'previewAntes')" />
+    <img id="previewAntes" class="preview" />
+
+    <label>Foto Durante</label>
+    <input type="file" id="fotoDurante" accept="image/*" onchange="previewImage(this, 'previewDurante')" />
+    <img id="previewDurante" class="preview" />
+
+    <label>Foto Depois</label>
+    <input type="file" id="fotoDepois" accept="image/*" onchange="previewImage(this, 'previewDepois')" />
+    <img id="previewDepois" class="preview" />
+
+    <h3>Assinatura Digital</h3>
+    <canvas id="assinatura" width="500" height="150"></canvas>
+    <button onclick="limparAssinatura()">Limpar Assinatura</button>
+    <button onclick="gerarPDF()">Gerar PDF</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+let coords = null;
+let enderecoCompleto = "";
+let bairroCidade = "";
+
+function getLocation() {
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const lat = pos.coords.latitude.toFixed(5);
+      const lon = pos.coords.longitude.toFixed(5);
+      coords = {lat, lon};
+      document.getElementById('geo').textContent = `${lat}, ${lon}`;
+      const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`;
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const rua = data.address.road || "";
+        const numero = data.address.house_number || "s/n";
+        const bairro = data.address.suburb || data.address.neighbourhood || "";
+        const cidade = data.address.city || data.address.town || data.address.village || "";
+        enderecoCompleto = `${rua}, ${numero}`;
+        bairroCidade = `${bairro} — ${cidade}`;
+        document.getElementById('endereco').textContent = enderecoCompleto;
+        document.getElementById('bairroCidade').textContent = bairroCidade;
+      } catch {
+        document.getElementById('endereco').textContent = "Erro ao buscar endereço";
+        document.getElementById('bairroCidade').textContent = "Erro ao buscar bairro/cidade";
+      }
+    });
+  }
+}
+
+function previewImage(input, previewId) {
+  const file = input.files[0];
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = e => document.getElementById(previewId).src = e.target.result;
+    reader.readAsDataURL(file);
+  }
+}
+
+function limparAssinatura() {
+  const canvas = document.getElementById("assinatura");
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function gerarPDF() {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+
+  const rotina = document.getElementById("rotina").value;
+  const classificacao = document.getElementById("classificacao").value;
+  const comentarios = document.getElementById("comentarios").value;
+  const canvas = document.getElementById("assinatura");
+  const assinaturaImg = canvas.toDataURL("image/png");
+
+  doc.setFontSize(14);
+  doc.text("Relatório de Gestão Viária", 10, 10);
+  doc.setFontSize(11);
+  doc.text(`Rotina: ${rotina}`, 10, 20);
+  doc.text(`Classificação: ${classificacao}`, 10, 28);
+  doc.text(`Comentários: ${comentarios}`, 10, 36);
+  doc.text(`Localização: ${coords ? coords.lat + ", " + coords.lon : "Não disponível"}`, 10, 44);
+  doc.text(`Endereço: ${enderecoCompleto}`, 10, 52);
+  doc.text(`Bairro/Cidade: ${bairroCidade}`, 10, 60);
+  doc.text("Assinatura:", 10, 68);
+  doc.addImage(assinaturaImg, "PNG", 10, 72, 100, 30);
+
+  const addImage = (inputId, label, yOffset) => {
+    const input = document.getElementById(inputId);
+    if (input.files && input.files[0]) {
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        doc.addPage();
+        doc.setFontSize(12);
+        doc.text(label, 10, 10);
+        doc.addImage(e.target.result, "JPEG", 10, 20, 180, 120);
+        if (inputId === "fotoDepois") doc.save("relatorio_viario.pdf");
+      };
+      reader.readAsDataURL(input.files[0]);
+    } else if (inputId === "fotoDepois") {
+      doc.save("relatorio_viario.pdf");
+    }
+  };
+
+  addImage("fotoAntes", "Foto Antes", 110);
+  addImage("fotoDurante", "Foto Durante", 110);
+  addImage("fotoDepois", "Foto Depois", 110);
+}
+
+const canvas = document.getElementById("assinatura");
+const ctx = canvas.getContext("2d");
+let desenhando = false;
+
+canvas.addEventListener("mousedown", e => {
+  desenhando = true;
+  ctx.beginPath();
+  ctx.moveTo(e.offsetX, e.offsetY);
+});
+canvas.addEventListener("mousemove", e => {
+  if (desenhando) {
+    ctx.lineTo(e.offsetX, e.offsetY);
+    ctx.stroke();
+  }
+});
+canvas.addEventListener("mouseup", () => desenhando = false);
+canvas.addEventListener("mouseout", () => desenhando = false);
+
+canvas.addEventListener("touchstart", e => {
+  e.preventDefault();
+  desenhando = true;
+  const rect = canvas.getBoundingClientRect();
+  const touch = e.touches[0];
+  ctx.beginPath();
+  ctx.moveTo(touch.clientX - rect.left, touch.clientY - rect.top);
+});
+canvas.addEventListener("touchmove", e => {
+  e.preventDefault();
+  if (desenhando) {
+    const rect = canvas.getBoundingClientRect();
+    const touch = e.touches[0];
+    ctx.lineTo(touch.clientX - rect.left, touch.clientY - rect.top);
+    ctx.stroke();
+  }
+});
+canvas.addEventListener("touchend", () => desenhando = false);
+
+window.onload = getLocation;
+</script>
+</body>
+</html>
